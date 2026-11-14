@@ -41,6 +41,9 @@ fd = os.open(os.environ["NIPPOU_TEST_CALLS"], os.O_WRONLY | os.O_CREAT | os.O_AP
 os.write(fd, record.encode())
 os.close(fd)
 if "mcp__claude_ai_Slack__slack_send_message_draft" in args:
+    if os.environ.get("NIPPOU_TEST_DRAFT_EXISTS"):
+        print("NG: attached_draft_exists")
+        sys.exit(0)
     if os.environ.get("NIPPOU_TEST_DRAFT_FAIL"):
         print("下書き接続エラー", file=sys.stderr)
         sys.exit(7)
@@ -176,6 +179,9 @@ if not os.environ.get("NIPPOU_TEST_NO_LISTS"):
         result, calls = run_cli(today, terminal=True, NIPPOU_TEST_DRAFT_FAIL="1")
         check(result.returncode == 0 and len(drafts(calls)) == 1, "下書き失敗時の終了状態・試行数が不正です")
         check("警告: Slack の下書きを作成できませんでした" in result.stderr, "下書き失敗の警告がありません")
+        result, calls = run_cli(today, terminal=True, NIPPOU_TEST_DRAFT_EXISTS="1")
+        check(result.returncode == 0 and len(drafts(calls)) == 1, "既存の下書きがある場合の終了状態・試行数が不正です")
+        check("既に下書きがあります" in result.stderr, "既存の下書きの案内がありません")
         print("PASS: 実際の CLI で並列失敗・要約失敗・下書き条件を検証しました")
 
 

@@ -244,8 +244,17 @@ SUMMARY
 collect_pull_requests() { :; }
 collect_local_docs() { :; }
 create_notes 2026-10-09
+absent "$test_tmp/prompt" '前回の日報: '
 build_daily_report 2026-10-09 > /dev/null
 contains "$(daily_path 2026-10-09)" '## 本人補足（生成時点）'
+# 前回の日報の施策名と予定を要約に渡し、日報には保存しない。8 日以上前の予定は渡さない。
+contains "$test_tmp/prompt" '前回の日報: 2026-10-08'
+contains "$test_tmp/prompt" $'### 施策名\n- 根拠収集'
+contains "$test_tmp/prompt" $'### 明日やること\n- 根拠収集\n  - 未確認事項を検証'
+absent "$(daily_path 2026-10-09)" '前回の'
+equal "$(collect_previous_plan 2026-10-15 | head -1)" '前回の日報: 2026-10-09'
+equal "$(collect_previous_plan 2026-10-17)" ''
+equal "$(collect_previous_plan 2026-10-08)" ''
 build_daily_report 2026-10-10 > /dev/null
 contains "$(daily_path 2026-10-10)" '（記録なし）'
 # 見出しのない返答でも追加のモデル呼び出しをしない。
