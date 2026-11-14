@@ -52,7 +52,9 @@ if day and ("対象日は " + day) in prompt:
     sys.exit(7)
 print("## 検証施策\\n本人の判断を記録\\n[未確認のリンク](https://example.invalid/made-up)")
 if not os.environ.get("NIPPOU_TEST_NO_LISTS"):
-    print("やったこと\\n■ 検証\\n  - 判断を記録\\n\\n明日やること\\n■ 検証\\n  - 未確認事項を確認")
+    print("やったこと\\n- 検証\\n  - 判断を記録\\n\\n明日やること\\n- 検証\\n  - 未確認事項を確認")
+    if not os.environ.get("NIPPOU_TEST_NO_IMPROVEMENTS"):
+        print("\\n今日の改善ポイント\\n- 確認漏れがあったため、着手前に前提を確かめる")
 ''',
             encoding="utf-8",
         )
@@ -129,11 +131,19 @@ if not os.environ.get("NIPPOU_TEST_NO_LISTS"):
         allowed = args[args.index("--allowedTools") + 1:args.index("--disallowedTools")]
         check(allowed == ["ToolSearch", "mcp__claude_ai_Slack__slack_send_message_draft"], "下書き以外のツールが許可されています")
         denied = args[args.index("--disallowedTools") + 1:]
-        check("mcp__claude_ai_Slack__slack_send_message" in denied and "mcp__claude_ai_Slack__slack_schedule_message" in denied, "送信ツールが禁止されていません")
+        check(denied == ["mcp__claude_ai_Slack__slack_send_message", "mcp__claude_ai_Slack__slack_schedule_message"], "送信ツールの禁止が不正です")
+        message = "やったこと\n- 検証\n  - 判断を記録\n\n明日やること\n- 検証\n  - 未確認事項を確認"
+        improvements = "\n\n今日の改善ポイント\n- 確認漏れがあったため、着手前に前提を確かめる"
         payload = json.loads(re.search(r"\n(\{\n.*?\n\})\n", draft["prompt"], re.S).group(1))
-        check(payload == {"channel_id": "C_TEST", "message": "やったこと\n\n■ 検証\n  - 判断を記録\n\n明日やること\n\n■ 検証\n  - 未確認事項を確認"}, "下書きの本文・空行・チャンネルが不正です")
+        check(payload == {"channel_id": "C_TEST", "message": message + improvements}, "下書きの本文・空行・チャンネルが不正です")
+        check(result.stdout.endswith("\n\n" + message + improvements + "\n"), "標準出力末尾の一覧が下書きと一致しません")
         daily = report_path(today).read_text(encoding="utf-8")
         check("#### 検証施策" in daily and "https://example.invalid" not in daily, "見出し・未確認リンクの処理が不正です")
+
+        # 改善ポイントがない日は、見出しごと下書きから省く。
+        result, calls = run_cli(terminal=True, NIPPOU_TEST_NO_IMPROVEMENTS="1")
+        payload = json.loads(re.search(r"\n(\{\n.*?\n\})\n", drafts(calls)[0]["prompt"], re.S).group(1))
+        check(payload["message"] == message, "内容のない改善ポイントが下書きに含まれています")
 
         for arguments, terminal in (((today,), False), ((yesterday,), True), ((today, today), True), (("-j", 2, yesterday, today), True)):
             result, calls = run_cli(*arguments, terminal=terminal)

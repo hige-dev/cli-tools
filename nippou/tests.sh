@@ -145,7 +145,7 @@ equal "$(grep -c '^### FILE:' "$test_tmp/limited-docs")" 1
 (DOC_MAX_LINES=1; collect_local_docs 2026-10-08) > "$test_tmp/limited-lines"
 absent "$test_tmp/limited-lines" '確認した背景と判断'
 
-# 要約を一度だけ呼び、一覧見出しの表記揺れを受け入れる。
+# 要約を一度だけ呼び、一覧見出しの表記揺れを受け入れる。■ で返った行も箇条書きに揃える。
 claude() {
     cat > "$test_tmp/prompt"
     jq -cn --args '$ARGS.positional' -- "$@" >> "$test_tmp/claude-calls"
@@ -162,8 +162,11 @@ https://example.invalid/bare
   - 判断を記録
 
 ## 今日やること
-■ repo
+- repo
   - 未確認事項を検証
+
+### 改善ポイント
+- 手戻りがあったため、着手前に前提を確認する
 SUMMARY
 }
 collect_commits() { :; }
@@ -185,24 +188,31 @@ contains "$daily" '未確認の表示名'
 absent "$daily" 'https://example.invalid/'
 awk '/^## 要約$/ {s=1;next} s && /^## / {exit} s {print}' "$daily" > "$test_tmp/summary"
 absent "$test_tmp/summary" '判断を記録'
+absent "$test_tmp/summary" '着手前に前提を確認する'
+absent "$daily" '■'
 cat > "$test_tmp/expected-tail" <<'TAIL'
+
 やったこと
-■ repo
+- repo
   - 判断を記録
 
 明日やること
-■ repo
+- repo
   - 未確認事項を検証
+
+今日の改善ポイント
+- 手戻りがあったため、着手前に前提を確認する
 TAIL
-tail -7 "$test_tmp/daily-stdout" > "$test_tmp/tail"
+tail -11 "$test_tmp/daily-stdout" > "$test_tmp/tail"
 cmp "$test_tmp/expected-tail" "$test_tmp/tail" || fail '標準出力末尾の一覧が不正です'
 contains "$daily" '## 明日やること（Slack 用）'
-for headings in 'やったこと|明日やること' '## やったこと|## 明日やること（Slack用）'; do
+contains "$daily" '## 今日の改善ポイント（Slack 用）'
+for headings in 'やったこと|明日やること' '## やったこと|## 明日やること（Slack用）' '今日の改善ポイント|### 改善ポイント（Slack 用）'; do
     printf '%s\n' "$headings" | tr '|' '\n' | extract_summary_section body > "$test_tmp/heading-body"
     equal "$(cat "$test_tmp/heading-body")" ''
 done
 
-# 一覧のリンクも、入力に同じ URL があるものだけを残す。
+# 一覧のリンクも、入力に同じ URL があるものだけを残す。内容のない一覧は標準出力から省く。
 (
     claude() {
         cat > /dev/null
@@ -211,16 +221,21 @@ done
 本人の判断を記録
 
 やったこと
-■ 根拠収集
+- 根拠収集
   - [検証対象の PR](https://github.com/owner/repo/pull/1)
   - [未確認の PR](https://github.com/owner/repo/pull/999)
 
 明日やること
-■ 根拠収集
+- 根拠収集
   - 未確認事項を検証
+
+今日の改善ポイント
 SUMMARY
     }
-    build_daily_report 2026-10-08 > /dev/null
+    build_daily_report 2026-10-08 > "$test_tmp/link-stdout"
+    contains "$test_tmp/link-stdout" '明日やること'
+    absent "$test_tmp/link-stdout" '今日の改善ポイント'
+    contains "$daily" '## 今日の改善ポイント（Slack 用）'
     contains "$daily" '  - [検証対象の PR](https://github.com/owner/repo/pull/1)'
     contains "$daily" '  - 未確認の PR'
     absent "$daily" 'https://github.com/owner/repo/pull/999'
@@ -299,6 +314,11 @@ contains "$test_tmp/parallel-success" '成功: 2, 失敗: 0'
 build_daily_report() { if [[ "$1" == 2026-10-09 ]]; then return 1; fi; echo "$1"; }
 if (main -j 2 2026-10-08 2026-10-09) > "$test_tmp/parallel-failure"; then fail '並列処理の失敗を成功扱いしました'; fi
 contains "$test_tmp/parallel-failure" '成功: 1, 失敗: 1'
+
+# 許可・禁止するツール名はスクリプトに固定し、設定値や他の MCP ツール名を持ち込まない。
+equal "$(grep -o 'mcp__[A-Za-z0-9_*-]*' "$SCRIPT_DIR/nippou.sh" | LC_ALL=C sort -u | tr '\n' ' ')" \
+    'mcp__* mcp__claude_ai_Slack__slack_schedule_message mcp__claude_ai_Slack__slack_send_message mcp__claude_ai_Slack__slack_send_message_draft '
+absent "$SCRIPT_DIR/nippou.sh" 'TOOLS:-'
 
 python3 "$SCRIPT_DIR/tests/cli.py"
 printf 'PASS: 日報・月報・収集・補足・一覧・連携・リトライの検証に成功しました\n'
